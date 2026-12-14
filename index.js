@@ -67,6 +67,13 @@ if (!TOKEN) { console.error("[FATAL] TOKEN mancante."); process.exit(1); }
 //   testarli live da qui: se uno non si connette, il watchdog lo ritenta
 //   in background senza bloccare il bot, e puoi controllare lo stato reale
 //   di ogni nodo su /health.
+// - 14/12/2026: lista ampliata a 17 nodi pubblici. Novità: "heaven-in-nossl"
+//   (porta 2333 senza SSL), "trinium-ssl" / "trinium-nossl" (TriniumHost,
+//   v4.2.2, password "free"), "millohost" e "serenetia-v4-80" (porta 80
+//   senza SSL). Non testati live: verifica lo stato reale su /health.
+//   NB: la password di Serenetia compare in due varianti nelle liste
+//   ("https://dsc.gg/ajidevserver" oppure "https://seretia.link/discord"):
+//   se non si autentica, prova l'altra.
 //
 // L'ordine qui sotto è anche l'ordine di preferenza: ensurePlayer() e
 // getAvailableNode() scelgono il PRIMO nodo connesso trovato, quindi il
@@ -94,22 +101,34 @@ function buildNodeList() {
     // Se uno smette di funzionare stabilmente, rimuovilo da qui
     // o sostituiscilo (vedi nota sopra).
     nodes.push(
-        // HeavenCloud (Europa per primo: latenza minore dall'Italia)
-        { name: "heaven-eu", url: "eu.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true },
-        { name: "heaven-in", url: "lavalink.heavencloud.in:443",    auth: "heavencloud", secure: true },
-        { name: "heaven-us", url: "us.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true },
-        { name: "heaven-sg", url: "sg.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true },
-        // Nazha
+        // ── HeavenCloud (Europa per primo: latenza minore dall'Italia) ──
+        { name: "heaven-eu",       url: "eu.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true  },
+        { name: "heaven-in",       url: "lavalink.heavencloud.in:443",    auth: "heavencloud", secure: true  },
+        { name: "heaven-in-nossl", url: "lavalink.heavencloud.in:2333",   auth: "heavencloud", secure: false },
+        { name: "heaven-us",       url: "us.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true  },
+        { name: "heaven-sg",       url: "sg.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true  },
+
+        // ── Nazha (v4.2.2, SSL) ──
         { name: "nazha-us",  url: "lavalink.nazha.online:443", auth: "nazhafreelava",                 secure: true },
         { name: "nazha-sg1", url: "sg-1.nazha.online:443",     auth: "https://discord.gg/XeSCnk57ZF", secure: true },
         { name: "nazha-sg2", url: "sg-2.nazha.online:443",     auth: "https://discord.gg/XeSCnk57ZF", secure: true },
         { name: "nazha-sg3", url: "sg-3.nazha.online:443",     auth: "https://discord.gg/XeSCnk57ZF", secure: true },
-        // Lista community stackryze (nuovi, 02/11/2026)
-        { name: "rive",      url: "lavalink.rive.wtf:443",     auth: "youshallnotpass", secure: true  },
-        { name: "stackryze", url: "188.245.207.225:2333",      auth: "youshallnotpass", secure: false },
-        // AjieDev (server di sviluppo: uptime meno affidabile, quindi in coda)
-        { name: "ajie-v4",      url: "lava-v4.ajieblogs.eu.org:443", auth: "https://dsc.gg/ajidevserver", secure: true },
-        { name: "serenetia-v4", url: "lavalinkv4.serenetia.com:443", auth: "https://dsc.gg/ajidevserver", secure: true },
+
+        // ── TriniumHost (v4.2.2, password "free") ──
+        { name: "trinium-ssl",   url: "lavalink-v4.triniumhost.com:443", auth: "free", secure: true  },
+        { name: "trinium-nossl", url: "lavalink.triniumhost.com:4333",   auth: "free", secure: false },
+
+        // ── Lista community stackryze ──
+        { name: "rive",      url: "lavalink.rive.wtf:443", auth: "youshallnotpass", secure: true  },
+        { name: "stackryze", url: "188.245.207.225:2333",  auth: "youshallnotpass", secure: false },
+
+        // ── Millohost (v4.2.1) ──
+        { name: "millohost", url: "lava-v4.millohost.my.id:443", auth: "https://discord.gg/mjS5J2K3ep", secure: true },
+
+        // ── AjieDev / Serenetia (server di sviluppo: uptime incostante, quindi in coda) ──
+        { name: "serenetia-v4",    url: "lavalinkv4.serenetia.com:443", auth: "https://dsc.gg/ajidevserver", secure: true  },
+        { name: "serenetia-v4-80", url: "lavalinkv4.serenetia.com:80",  auth: "https://dsc.gg/ajidevserver", secure: false },
+        { name: "ajie-v4",         url: "lava-v4.ajieblogs.eu.org:443", auth: "https://dsc.gg/ajidevserver", secure: true  },
     );
     return nodes;
 }
