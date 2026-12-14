@@ -1869,4 +1869,24 @@ setInterval(async () => {
 process.on("unhandledRejection", r => console.error("[UNHANDLED]", r));
 process.on("uncaughtException",  e => console.error("[EXCEPTION]", e.message));
 
-client.login(TOKEN);
+console.log("[DISCORD] Avvio tentativo di login...");
+
+client.login(TOKEN)
+    .then(() => {
+        console.log("[DISCORD] Connessione Gateway avviata.");
+    })
+    .catch(error => {
+        console.error("[DISCORD] LOGIN ERROR:", error);
+    });
+
+client.on("shardReady", id => {
+    console.log(`[DISCORD] Shard ${id} pronto.`);
+});
+
+client.on("shardError", error => {
+    console.error("[DISCORD] SHARD ERROR:", error);
+});
+
+client.on("error", error => {
+    console.error("[DISCORD] CLIENT ERROR:", error);
+});
