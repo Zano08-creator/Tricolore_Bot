@@ -25,114 +25,9 @@ const PORT      = process.env.PORT      || 3000;
 if (!TOKEN) { console.error("[FATAL] TOKEN mancante."); process.exit(1); }
 
 // ─────────────────────────────────────────────
-//  LAVALINK NODES
+//  LAVALINK NODES (vedi lavalink.js)
 // ─────────────────────────────────────────────
-// NOTA IMPORTANTE: i nodi pubblici sotto sono server community gratuiti,
-// non gestiti da noi. Il loro uptime e la loro versione Lavalink possono
-// cambiare senza preavviso, ed è la causa più comune di errori
-// "502 / websocket closed": non è un problema del bot, ma del server remoto
-// che è temporaneamente giù, sovraccarico, o (raramente) è tornato ad una
-// versione incompatibile col protocollo v4 di Shoukaku. Se un nodo resta
-// spesso non disponibile conviene: 1) verificarne manualmente la versione con
-// `curl https://<host>/version` (deve rispondere 4.x.x), oppure 2) sostituirlo
-// con altri nodi da liste community aggiornate, oppure 3) affidarsi solo al
-// nodo self-hosted (LAVALINK_HOST), che è sotto il tuo controllo ed è
-// l'opzione più affidabile in assoluto.
-//
-// STORICO:
-// - 27/07/2026: rimosso "trinium-ssl" (offline), aggiunto "jirayu".
-// - 29/07/2026: corretto "jirayu" (porta 13592, secure:false, password
-//   "youshallnotpass"): il TLS su quella porta causava i loop di errore.
-// - 01/10/2026: sostituiti i vecchi nodi serenetia / millohost / ajieblogs
-//   con i nodi "Nazha Free Lavalink" (Lavalink v4.2.2, SSL, porta 443):
-//   https://github.com/knownasrazi/nazha-free-lavalink
-// - 01/10/2026 (sera): rimossi "nazha-sg3" (DNS ENOTFOUND) e "jirayu"
-//   (HTTP 404 sul websocket). Watchdog corretto: non rimuove più i nodi in
-//   CONNECTING/RECONNECTING (li gestisce già Shoukaku).
-// - 21/10/2026: aggiunti i 4 nodi HeavenCloud (EU / India / US / SG, v4, SSL,
-//   porta 443, password "heavencloud"):
-//   https://github.com/Manaseditz10/lavalink-hosting
-//   Mantenuti nazha-us / nazha-sg1 / nazha-sg2 (health check 21/09/2026).
-//   Corretto il campo "url": in Shoukaku v4 deve essere "host:porta" (il campo
-//   separato "port" viene ignorato).
-// - 01/11/2026: ampliata la lista di fallback a 11 nodi pubblici: riaggiunti
-//   "nazha-sg3" (ancora elencato come attivo nella lista DarrenOfficial,
-//   PR #824) e i due nodi AjieDev v4 ("ajie-v4" e "serenetia-v4", in coda
-//   perché sono server di sviluppo con uptime incostante). I nodi che non
-//   rispondono vengono semplicemente ignorati: Shoukaku/watchdog continuano
-//   a ritentare in background senza bloccare il bot.
-// - 02/11/2026: aggiunti due nodi v4 presi dalla lista community
-//   stackryze/lavalink-list: "rive" (lavalink.rive.wtf:443, SSL) e
-//   "stackryze" (188.245.207.225:2333, SENZA SSL). Non è stato possibile
-//   testarli live da qui: se uno non si connette, il watchdog lo ritenta
-//   in background senza bloccare il bot, e puoi controllare lo stato reale
-//   di ogni nodo su /health.
-// - 14/12/2026: lista ampliata a 17 nodi pubblici. Novità: "heaven-in-nossl"
-//   (porta 2333 senza SSL), "trinium-ssl" / "trinium-nossl" (TriniumHost,
-//   v4.2.2, password "free"), "millohost" e "serenetia-v4-80" (porta 80
-//   senza SSL). Non testati live: verifica lo stato reale su /health.
-//   NB: la password di Serenetia compare in due varianti nelle liste
-//   ("https://dsc.gg/ajidevserver" oppure "https://seretia.link/discord"):
-//   se non si autentica, prova l'altra.
-//
-// L'ordine qui sotto è anche l'ordine di preferenza: ensurePlayer() e
-// getAvailableNode() scelgono il PRIMO nodo connesso trovato, quindi il
-// self-hosted (se configurato) viene sempre provato per primo.
-function buildNodeList() {
-    const nodes = [];
-    if (process.env.LAVALINK_HOST) {
-        const host = process.env.LAVALINK_HOST;
-        const port = parseInt(process.env.LAVALINK_PORT || "443", 10);
-        nodes.push({
-            name:   "self-hosted",
-            url:    `${host}:${port}`,
-            auth:   process.env.LAVALINK_PASS || "youshallnotpass",
-            secure: (process.env.LAVALINK_SSL ?? "true") !== "false",
-        });
-        console.log(`[CONFIG] Nodo self-hosted (priorità 1): ${host}:${port}`);
-    } else {
-        console.warn(
-            "[CONFIG] Nessun LAVALINK_HOST impostato: il bot dipenderà SOLO da nodi " +
-            "pubblici di terzi, che possono essere instabili o andare offline senza preavviso."
-        );
-    }
-
-    // Nodi pubblici di fallback (Lavalink v4), in ordine di preferenza.
-    // Se uno smette di funzionare stabilmente, rimuovilo da qui
-    // o sostituiscilo (vedi nota sopra).
-    nodes.push(
-        // ── HeavenCloud (Europa per primo: latenza minore dall'Italia) ──
-        { name: "heaven-eu",       url: "eu.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true  },
-        { name: "heaven-in",       url: "lavalink.heavencloud.in:443",    auth: "heavencloud", secure: true  },
-        { name: "heaven-in-nossl", url: "lavalink.heavencloud.in:2333",   auth: "heavencloud", secure: false },
-        { name: "heaven-us",       url: "us.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true  },
-        { name: "heaven-sg",       url: "sg.lavalink.heavencloud.in:443", auth: "heavencloud", secure: true  },
-
-        // ── Nazha (v4.2.2, SSL) ──
-        { name: "nazha-us",  url: "lavalink.nazha.online:443", auth: "nazhafreelava",                 secure: true },
-        { name: "nazha-sg1", url: "sg-1.nazha.online:443",     auth: "https://discord.gg/XeSCnk57ZF", secure: true },
-        { name: "nazha-sg2", url: "sg-2.nazha.online:443",     auth: "https://discord.gg/XeSCnk57ZF", secure: true },
-        { name: "nazha-sg3", url: "sg-3.nazha.online:443",     auth: "https://discord.gg/XeSCnk57ZF", secure: true },
-
-        // ── TriniumHost (v4.2.2, password "free") ──
-        { name: "trinium-ssl",   url: "lavalink-v4.triniumhost.com:443", auth: "free", secure: true  },
-        { name: "trinium-nossl", url: "lavalink.triniumhost.com:4333",   auth: "free", secure: false },
-
-        // ── Lista community stackryze ──
-        { name: "rive",      url: "lavalink.rive.wtf:443", auth: "youshallnotpass", secure: true  },
-        { name: "stackryze", url: "188.245.207.225:2333",  auth: "youshallnotpass", secure: false },
-
-        // ── Millohost (v4.2.1) ──
-        { name: "millohost", url: "lava-v4.millohost.my.id:443", auth: "https://discord.gg/mjS5J2K3ep", secure: true },
-
-        // ── AjieDev / Serenetia (server di sviluppo: uptime incostante, quindi in coda) ──
-        { name: "serenetia-v4",    url: "lavalinkv4.serenetia.com:443", auth: "https://dsc.gg/ajidevserver", secure: true  },
-        { name: "serenetia-v4-80", url: "lavalinkv4.serenetia.com:80",  auth: "https://dsc.gg/ajidevserver", secure: false },
-        { name: "ajie-v4",         url: "lava-v4.ajieblogs.eu.org:443", auth: "https://dsc.gg/ajidevserver", secure: true  },
-    );
-    return nodes;
-}
-
+const { buildNodeList, attachNodeLogging, startWatchdog } = require("./lavalink");
 const LAVALINK_NODES = buildNodeList();
 
 // ─────────────────────────────────────────────
@@ -1149,20 +1044,7 @@ const shoukaku = new Shoukaku(
     }
 );
 
-// FIX: i log di errore/watchdog venivano ripetuti identici ogni pochi
-// secondi per un nodo down, intasando la console. Logghiamo ora solo
-// quando lo stato/messaggio cambia davvero.
-const lastNodeErrorMsg = new Map();
-
-shoukaku.on("ready",      n     => console.log(`[LAVALINK] Connesso: ${n}`));
-shoukaku.on("error",      (n,e) => {
-    const msg = e?.message ?? "Errore sconosciuto";
-    if (lastNodeErrorMsg.get(n) !== msg) {
-        console.error(`[LAVALINK] Errore ${n}:`, msg);
-        lastNodeErrorMsg.set(n, msg);
-    }
-});
-shoukaku.on("disconnect", n     => console.warn(`[LAVALINK] Disconnesso: ${n}`));
+attachNodeLogging(shoukaku);
 
 client.once("ready", async () => {
     console.log(`[BOT] Online come ${client.user.tag}`);
@@ -1795,53 +1677,9 @@ setInterval(() => {
 }, 14 * 60 * 1000);
 
 // ─────────────────────────────────────────────
-//  NODE WATCHDOG (ogni 30 secondi)
+//  NODE WATCHDOG
 // ─────────────────────────────────────────────
-// FIX: il watchdog rimuoveva e riaggiungeva ogni nodo non CONNECTED, anche
-// quelli in CONNECTING/RECONNECTING/NEARLY, interrompendo i tentativi di
-// riconnessione già gestiti da Shoukaku (reconnectTries/reconnectInterval).
-// Ora interviene solo su nodi assenti (rimossi da Shoukaku dopo aver esaurito
-// i tentativi) o DISCONNECTED. Logghiamo solo il primo tentativo, poi restiamo
-// silenziosi finché il nodo non torna connesso.
-const watchdogWarned = new Set();
-
-setInterval(async () => {
-    for (const nodeConfig of LAVALINK_NODES) {
-        const node = shoukaku.nodes.get(nodeConfig.name);
-
-        // Nodo rimosso da Shoukaku (tentativi esauriti): rimettilo.
-        if (!node) {
-            if (!watchdogWarned.has(nodeConfig.name)) {
-                console.warn(`[WATCHDOG] Nodo "${nodeConfig.name}" assente, lo riaggiungo...`);
-                watchdogWarned.add(nodeConfig.name);
-            }
-            try { shoukaku.addNode(nodeConfig); }
-            catch (err) { console.error(`[WATCHDOG] addNode "${nodeConfig.name}" fallito:`, err.message); }
-            continue;
-        }
-
-        if (node.state === Constants.State.CONNECTED) {
-            watchdogWarned.delete(nodeConfig.name);
-            continue;
-        }
-
-        // Solo DISCONNECTED: CONNECTING / RECONNECTING / NEARLY li gestisce
-        // già Shoukaku, rimuoverli qui interromperebbe i tentativi in corso.
-        if (node.state === Constants.State.DISCONNECTED) {
-            if (!watchdogWarned.has(nodeConfig.name)) {
-                console.warn(`[WATCHDOG] Nodo "${nodeConfig.name}" disconnesso, riprovo...`);
-                watchdogWarned.add(nodeConfig.name);
-            }
-            try {
-                shoukaku.removeNode(nodeConfig.name);
-                await new Promise(r => setTimeout(r, 500));
-                shoukaku.addNode(nodeConfig);
-            } catch (err) {
-                console.error(`[WATCHDOG] Riconnessione "${nodeConfig.name}" fallita:`, err.message);
-            }
-        }
-    }
-}, 30 * 1000);
+startWatchdog(shoukaku, LAVALINK_NODES);
 
 // ─────────────────────────────────────────────
 //  RETRY PERIODICO GENERI ANIME (ogni 10 minuti)
