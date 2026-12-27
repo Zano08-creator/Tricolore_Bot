@@ -836,6 +836,8 @@ async function getRandomSong(genreId) {
 // connesso non veniva MAI riconosciuto come disponibile, causando
 // errori intermittenti "Nessun nodo Lavalink disponibile" su /join e /play.
 function getAvailableNode() {
+    const own = shoukaku.nodes.get("self-hosted");
+    if (own?.state === Constants.State.CONNECTED) return own;
     for (const node of shoukaku.nodes.values()) {
         if (node.state === Constants.State.CONNECTED) return node;
     }
@@ -1041,6 +1043,14 @@ const shoukaku = new Shoukaku(
         reconnectTries:    5,
         reconnectInterval: 5,
         restTimeout:       15000,
+        // Sceglie sempre il nodo self-hosted se è connesso; altrimenti
+        // il nodo pubblico connesso con meno player.
+        nodeResolver: (nodes) => {
+            const online = [...nodes.values()]
+                .filter(n => n.state === Constants.State.CONNECTED);
+            return online.find(n => n.name === "self-hosted")
+                ?? online.sort((a, b) => a.penalties - b.penalties)[0];
+        },
     }
 );
 
@@ -1120,6 +1130,7 @@ client.on("interactionCreate", async (interaction) => {
     if (commandName === "join") {
         const vc = await getMemberVoiceChannel(interaction);
         if (!vc) { await interaction.reply({ content: "❌ Devi essere in un canale vocale!", ephemeral: true }); return; }
+        await interaction.deferReply();
         try {
             const state = getMusicState(guild.id);
             state.textChannel = interaction.channel;
@@ -1133,9 +1144,9 @@ client.on("interactionCreate", async (interaction) => {
             state.isPlaying = false;
             await new Promise(r => setTimeout(r, 800));
             await ensurePlayer(guild, vc);
-            await interaction.reply(`🎙️ Entrato in **${vc.name}**!`);
+            await interaction.editReply(`🎙️ Entrato in **${vc.name}**!`);
         } catch (err) {
-            await interaction.reply({ content: `❌ ${err.message}`, ephemeral: true });
+            await interaction.editReply(`❌ ${err.message}`);
         }
         return;
     }
