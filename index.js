@@ -75,6 +75,28 @@ function formatDuration(ms) {
 // ─────────────────────────────────────────────
 //  PLAYER
 // ─────────────────────────────────────────────
+// Cerca su SoundCloud la versione di un brano (per titolo e artista).
+// Scarta le anteprime di 30 secondi e preferisce una durata simile.
+async function findOnSoundCloud(node, track) {
+    const query  = `scsearch:${track.author ?? ""} ${track.title}`.trim();
+    const result = await node.rest.resolve(query).catch(() => null);
+    if (result?.loadType !== "search") return null;
+
+    const full  = result.data.filter(t => t.info.length > 45_000);
+    const match = full.find(t => Math.abs(t.info.length - track.duration) < 15_000) ?? full[0];
+    if (!match) return null;
+
+    return {
+        ...track,
+        encoded:  match.encoded,
+        title:    match.info.title,
+        author:   match.info.author,
+        uri:      match.info.uri,
+        duration: match.info.length,
+        source:   "SoundCloud",
+    };
+}
+
 async function playNext(guildId) {
     const state = getMusicState(guildId);
     const { queue, loop, shuffle, player } = state;
@@ -878,37 +900,33 @@ async function ensurePlayer(guild, voiceChannel) {
     // FIX: log per confermare a quale nodo il player è effettivamente collegato
     console.log(`[MUSIC] Player collegato al nodo: ${player.node?.name ?? "sconosciuto"}`);
 
-    player.on("end", () => {
+    // Si passa al brano successivo SOLO qui: dopo un errore Lavalink manda
+    // comunque "end", quindi farlo anche in "exception" saltava un brano.
+    player.on("end", async (data) => {
+        if (data?.reason === "replaced") return;
         const s = getMusicState(guild.id);
         s.isPlaying = false;
+        if (s.fallback) {
+            const replacement = await s.fallback;
+            s.fallback = null;
+            if (replacement) {
+                s.queue.unshift(replacement);
+                s.textChannel?.send("🔁 YouTube non risponde: provo con la versione **SoundCloud**.").catch(() => {});
+            } else {
+                s.textChannel?.send("⚠️ Brano non riproducibile, passo al successivo.").catch(() => {});
+            }
+        }
         playNext(guild.id);
     });
 
     player.on("exception", (data) => {
-        const s   = getMusicState(guild.id);
-        const msg = data?.exception?.message ?? "Errore sconosciuto";
-        console.error("[LAVALINK] Eccezione:", msg);
-        s.isPlaying = false;
-
-        const isYtBlock =
-            msg.includes("Something broke") ||
-            msg.includes("403")             ||
-            msg.includes("429")             ||
-            msg.includes("blocked")         ||
-            msg.includes("Sign in")         ||
-            msg.includes("unavailable")     ||
-            msg.includes("requires login");
-
-        if (isYtBlock) {
-            const title = s.current?.title ?? "...";
-            s.textChannel?.send(
-                `⚠️ **YouTube ha bloccato questa traccia.**\n` +
-                `Prova con \`/play\` scegliendo **SoundCloud** dal menu sorgente.`
-            ).catch(() => {});
-        } else {
-            s.textChannel?.send("⚠️ Errore riproduzione. Salto alla prossima...").catch(() => {});
-        }
-        playNext(guild.id);
+        const s     = getMusicState(guild.id);
+        const track = s.current;
+        console.error("[LAVALINK] Eccezione:", data?.exception?.message ?? "Errore sconosciuto");
+        s.current  = null; // evita di ripetere all'infinito un brano rotto
+        s.fallback = track && track.source !== "SoundCloud"
+            ? findOnSoundCloud(player.node, track)
+            : Promise.resolve(null);
     });
 
     player.on("stuck", () => {
@@ -1221,10 +1239,24 @@ client.on("interactionCreate", async (interaction) => {
             if (result.loadType === "playlist") tracks = result.data.tracks ?? [];
             if (!tracks.length) { await interaction.editReply(`⚠️ Nessun risultato per: **${query}**`); return; }
 
+            // Con un link (es. Spotify) la scelta "SoundCloud" veniva ignorata:
+            // qui si cerca su SoundCloud il brano indicato dal link.
+            if (sorgente === "soundcloud" && /^https?:\/\//.test(query)
+                && result.loadType === "track" && tracks[0].info.sourceName !== "soundcloud") {
+                const info = tracks[0].info;
+                const sc   = await findOnSoundCloud(node, {
+                    title: info.title, author: info.author, duration: info.length,
+                });
+                if (!sc) { await interaction.editReply(`⚠️ Non ho trovato **${info.title}** su SoundCloud.`); return; }
+                tracks     = [{ encoded: sc.encoded, info: { ...info, title: sc.title, author: sc.author, uri: sc.uri, length: sc.duration, sourceName: "soundcloud" } }];
+                usedSource = "SoundCloud";
+            }
+
             for (const t of tracks) {
                 state.queue.push({
                     encoded:     t.encoded,
                     title:       t.info.title,
+                    author:      t.info.author,
                     uri:         t.info.uri,
                     duration:    t.info.length,
                     thumbnail:   t.info.artworkUrl
@@ -1232,7 +1264,7 @@ client.on("interactionCreate", async (interaction) => {
                                     ? `https://img.youtube.com/vi/${t.info.identifier}/hqdefault.jpg`
                                     : null),
                     requestedBy: interaction.user.username,
-                    source:      usedSource,
+                    source:      t.info.sourceName === "soundcloud" ? "SoundCloud" : usedSource,
                 });
             }
 
